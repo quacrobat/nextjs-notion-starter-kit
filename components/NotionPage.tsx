@@ -12,6 +12,7 @@ import {
   NotionRenderer,
   useNotionContext
 } from 'react-notion-x'
+import { getBlockCollectionId } from 'notion-utils'; // <--- ADD THIS IMPORT
 import { EmbeddedTweet, TweetNotFound, TweetSkeleton } from 'react-tweet'
 import { useSearchParam } from 'react-use'
 
@@ -106,7 +107,7 @@ const Code = dynamic(() =>
   })
 )
 
-const Collection = dynamic(() =>
+const NotionXCollection = dynamic(() =>
   import('react-notion-x/build/third-party/collection').then(
     (m) => m.Collection
   )
@@ -140,6 +141,57 @@ function Tweet({ id }: { id: string }) {
       {tweet ? <EmbeddedTweet tweet={tweet} /> : <TweetNotFound />}
     </React.Suspense>
   )
+}
+
+// 2. The new Collection Wrapper with Fallback
+function CollectionViewWrapper(props: any) {
+  const { recordMap } = useNotionContext();
+  const { block } = props;
+  const { view_ids: viewIds } = block;
+
+  // Resolve imports from external source (like `notion-utils`)
+  const collectionId = getBlockCollectionId(block, recordMap);
+  const collectionViewId = viewIds?.[0];
+
+  let collectionData = recordMap.collection_query?.[collectionId]?.[collectionViewId];
+  const collectionView = recordMap.collection_view?.[collectionViewId]?.value;
+
+  // FALLBACK LOGIC
+  // If collectionData is missing, but we have a collectionView with a page_sort,
+  // create a minimal mock to satisfy react-notion-x's rendering logic.
+  if (
+    collectionView &&
+    !collectionData &&
+    // Check if page_sort exists and has items
+    (collectionView as any).page_sort?.length > 0
+  ) {
+    // Mock the CollectionQueryResult interface (only blockIds is essential for rendering basic views)
+    collectionData = {
+      blockIds: (collectionView as any).page_sort,
+      // Minimal required mock properties for CollectionQueryResult interface
+      type: 'query2',
+      total: (collectionView as any).page_sort.length,
+      aggregationResults: [],
+    };
+
+    // Patch the recordMap so the NotionRenderer's context will find the data
+    if (!recordMap.collection_query) recordMap.collection_query = {} as any;
+    if (!recordMap.collection_query[collectionId]) recordMap.collection_query[collectionId] = {} as any;
+    recordMap.collection_query[collectionId][collectionViewId] = collectionData;
+  }
+
+  // If the data is still missing (e.g., failed API call, no page_sort fallback)
+  if (!collectionData) {
+      console.warn('CollectionViewWrapper skipping missing collection view', {
+        collectionId,
+        collectionViewId,
+        blockId: block.id
+      });
+      return null;
+  }
+
+  // Render the original component
+  return <NotionXCollection {...props} />
 }
 
 const propertyLastEditedTimeValue = (
@@ -197,7 +249,7 @@ export function NotionPage({
       nextLegacyImage: Image,
       nextLink: Link,
       Code,
-      Collection,
+      Collection: CollectionViewWrapper, // <-- USE THE WRAPPER
       Equation,
       Pdf,
       Modal,
