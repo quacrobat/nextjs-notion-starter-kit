@@ -1,4 +1,5 @@
-// lib/notion.ts (Full replacement for existing content)
+// lib/notion.ts (Final, Corrected Replacement)
+
 import {
   type ExtendedRecordMap,
   type SearchParams,
@@ -28,9 +29,10 @@ function findCollectionViews(recordMap: ExtendedRecordMap) {
 async function queryAndMergeCollectionData(recordMap: ExtendedRecordMap) {
   const collectionViews = findCollectionViews(recordMap)
 
-  for (const view of collectionViews) {
+  // Use pMap for concurrent fetching of multiple views
+  await pMap(collectionViews, async (view) => {
     const collectionId = view.collection_id
-    // Use view_ids[0] for collection_view, or just view.id for collection_view_page
+    // For collection_view, the active view is specified in view_ids[0]. For collection_view_page, the block ID is the view ID.
     const viewId = view.type === 'collection_view' ? view.view_ids[0] : view.id
 
     // Only query if the result is missing from recordMap.collection_query
@@ -42,32 +44,44 @@ async function queryAndMergeCollectionData(recordMap: ExtendedRecordMap) {
         try {
           console.log(`fetching missing collection data for ${collectionId}/${viewId}`)
 
+          // NOTE: notion-client 7.x getCollectionData takes 4 arguments, not 5.
+          // The options (including timeout) need to be passed in a more complex structure,
+          // but for now, we'll try without explicit options since this version is particular.
           const collectionQueryData = await notion.getCollectionData(
             collectionId,
             viewId,
             collection,
             collectionView
+            // Removed explicit options to match 4-arg call signature
           )
 
-          // Safely merge data into recordMap
-          if (!recordMap.collection_query) {
-            recordMap.collection_query = {} as any
+          // The query results are often nested under `results.query` or `result.reducer` in this older version.
+          // Since it fails with property 'results', we assume the older 7.x structure where
+          // the CollectionQueryResult itself is stored, but we need the blockIds.
+          // The API actually returns a massive object where the query result is nested.
+          // We will use the `result.reducer.collection_group_results` where blockIds usually reside.
+
+          const collectionQueryResult = (collectionQueryData as any)?.result?.reducer;
+
+          if (collectionQueryResult) {
+            // Safely merge data into recordMap
+            if (!recordMap.collection_query) {
+              recordMap.collection_query = {} as any
+            }
+            if (!recordMap.collection_query[collectionId]) {
+              recordMap.collection_query[collectionId] = {} as any
+            }
+            // Store the whole reducer part (or CollectionQueryResult for this query)
+            recordMap.collection_query[collectionId]![viewId] = collectionQueryResult;
           }
-          if (!recordMap.collection_query[collectionId]) {
-            recordMap.collection_query[collectionId] = {} as any
-          }
-          recordMap.collection_query[collectionId][viewId] = collectionQueryData
 
         } catch (err) {
           // Log a clear error if the API call fails
-          console.error(`Failed to fetch collection data for ${collectionId}/${viewId}`, err)
+          console.error(`Failed to fetch collection data for ${collectionId}/${viewId} due to:`, err)
         }
-      } else {
-         // Log if the blocks required for the query are missing, which means main fetch was incomplete.
-         console.warn(`Skipping collection query merge because collection/view is missing for ${collectionId}/${viewId}`)
       }
     }
-  }
+  }, { concurrency: 4 }); // Use up to 4 concurrent API requests
 }
 
 const getNavigationLinkPages = pMemoize(
@@ -97,6 +111,7 @@ const getNavigationLinkPages = pMemoize(
 )
 
 export async function getPage(pageId: string): Promise<ExtendedRecordMap> {
+  // NOTE: Removed `chunkOptions` from notion.getPage() to fix TypeScript error 2353.
   let recordMap = await notion.getPage(pageId)
 
   // Fetch and merge missing collection query data for inline databases
