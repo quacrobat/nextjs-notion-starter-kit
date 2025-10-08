@@ -33,5 +33,10 @@
     "**/.now/": true,
     "**/.vercel/": true,
     "**/.google.json": true
+  },
+  "workbench.colorCustomizations": {
+    "activityBar.background": "#620207",
+    "titleBar.activeBackground": "#89020A",
+    "titleBar.activeForeground": "#FFFBFC"
   }
 }
