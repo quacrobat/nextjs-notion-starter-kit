@@ -3,8 +3,17 @@ import dynamic from 'next/dynamic'
 import Image from 'next/legacy/image'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import { type PageBlock } from 'notion-types'
-import { formatDate, getBlockTitle, getPageProperty } from 'notion-utils'
+import {
+  type Block, // <--- ADDED Block TYPE IMPORT
+  type CollectionViewBlock,
+  type CollectionViewPageBlock,
+  type PageBlock
+} from 'notion-types'
+import {
+  formatDate,
+  getBlockCollectionId, // <--- ADDED getBlockCollectionId IMPORT
+  getBlockTitle,
+  getPageProperty} from 'notion-utils'
 import * as React from 'react'
 import BodyClassName from 'react-body-classname'
 import {
@@ -142,6 +151,55 @@ function Tweet({ id }: { id: string }) {
   )
 }
 
+// -----------------------------------------------------------------------------
+// Fallback for missing collection queries (since server fetching is failing)
+// NOTE: This shows data but ignores filters/sorts/groups from Notion views!
+// -----------------------------------------------------------------------------
+
+function _applyCollectionFallback(
+  recordMap: types.ExtendedRecordMap,
+  block: Block
+): void {
+  // Only apply to collection_view blocks
+  if (block.type !== 'collection_view' && block.type !== 'collection_view_page') return
+
+  const cvBlock = block as CollectionViewBlock | CollectionViewPageBlock;
+
+  const collectionId = getBlockCollectionId(cvBlock, recordMap)
+  const viewId = cvBlock.view_ids?.[0] || cvBlock.id; // Use default view or block ID itself for collection_view_page
+
+  if (!collectionId || !viewId) return
+
+  // If query data already exists, skip fallback
+  if (recordMap.collection_query?.[collectionId]?.[viewId]) return
+
+  const collectionView = recordMap.collection_view?.[viewId]?.value
+
+  // Use as any for page_sort as notion-types CollectionView base doesn't include it
+  const pageSort = (collectionView as any)?.page_sort as string[] | undefined
+
+  if (collectionView && pageSort && pageSort.length > 0) {
+    // Mimic the minimal structure of CollectionQueryResult (the `reducer` part for notion-client)
+    const fallbackData = {
+      blockIds: pageSort,
+      type: 'query2', // A valid type identifier
+      total: pageSort.length,
+      aggregationResults: [], // Empty array for interface compliance
+    };
+
+    // Safely inject the fallback data into recordMap
+    if (!recordMap.collection_query) recordMap.collection_query = {} as any
+    if (!recordMap.collection_query[collectionId]) recordMap.collection_query[collectionId] = {} as any
+    // Use as any for the final assignment
+    recordMap.collection_query[collectionId]![viewId] = fallbackData as any
+
+    console.warn(`[Fallback] Applied collection view fallback for block ${block.id}. Data may be UNSORTED/UNFILTERED.`)
+  }
+}
+// -----------------------------------------------------------------------------
+// END Fallback
+// -----------------------------------------------------------------------------
+
 const propertyLastEditedTimeValue = (
   { block, pageHeader }: any,
   defaultFn: () => React.ReactNode
@@ -225,6 +283,15 @@ export function NotionPage({
 
   const keys = Object.keys(recordMap?.block || {})
   const block = recordMap?.block?.[keys[0]!]?.value
+
+  // Apply the fallback to all collection view blocks BEFORE rendering
+  if (recordMap?.block) {
+    for (const b of Object.values(recordMap.block)
+      .map(b => b?.value)
+      // Iterate over ALL blocks to find collection_view or collection_view_page
+      .filter(b => b && (b.type === 'collection_view' || b.type === 'collection_view_page')))
+      _applyCollectionFallback(recordMap, b as Block);
+  }
 
   // const isRootPage =
   //   parsePageId(block?.id) === parsePageId(site?.rootNotionPageId)

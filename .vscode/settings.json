@@ -33,5 +33,21 @@
     "**/.now/": true,
     "**/.vercel/": true,
     "**/.google.json": true
+  },
+  "workbench.colorCustomizations": {
+    "activityBar.background": "#c1daff",
+    "titleBar.activeBackground": "#c1daff",
+    "titleBar.activeForeground": "#FFFFFF",
+    "titleBar.inactiveBackground": "#c1daff",
+    "titleBar.inactiveForeground": "#FFFFFF",
+    "titleBar.border": "#c1daff",
+    "activityBar.foreground": "#FFFFFF",
+    "statusBar.background": "#c1daff",
+    "statusBar.foreground": "#FFFFFF",
+    "statusBar.debuggingBackground": "#c1daff",
+    "statusBar.debuggingForeground": "#FFFFFF",
+    "tab.activeBorder": "#c1daff",
+    "iLoveWorkSpaceColors": true,
+    "iLoveWorkSpaceRandom": false
   }
 }
